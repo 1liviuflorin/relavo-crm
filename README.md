@@ -69,7 +69,7 @@ relavo-crm/
 Clone the repository:
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/relavo-crm.git
+git clone https://github.com/1liviuflorin/relavo-crm.git
 ```
 
 Navigate to the project:
