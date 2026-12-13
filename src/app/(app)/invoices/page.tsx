@@ -1,0 +1,20 @@
+import { Drawer } from '@/ui/drawer';
+import { requireOrg } from '@/server/session';
+import { withUser } from '@/server/db';
+import { addPaymentAction, createInvoiceAction } from '../actions';
+import { Empty, Field, Flash, Money, PageHead, Select, fmtDate } from '@/ui/kit';
+export const metadata = { title: 'Facturi și încasări' };
+export default async function Invoices({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
+  const ctx = await requireOrg(); const sp = await searchParams;
+  const { rows, companies, projects } = await withUser(ctx.user, async (tx) => ({
+    rows: (await tx.query("select b.id, b.number, b.currency, b.total_minor, b.paid_minor, b.outstanding_minor, b.due_date, b.provider, b.document_url, b.source, (b.outstanding_minor > 0 and b.due_date < current_date) as overdue, c.name as company from invoice_balances b left join companies c on c.id=b.company_id where b.organization_id=$1 order by b.due_date desc limit 200", [ctx.orgId])).rows,
+    companies: (await tx.query('select id, name from companies where organization_id=$1 and deleted_at is null order by name limit 500', [ctx.orgId])).rows,
+    projects: (await tx.query('select id, name from projects where organization_id=$1 order by created_at desc limit 200', [ctx.orgId])).rows }));
+  return (<><PageHead title="Facturi și încasări"><Drawer label="Factură externă" title="Factură externă (urmărire manuală)"><form action={createInvoiceAction} className="grid gap-3 sm:grid-cols-3"><Field label="Număr document" name="number" required /><Select label="Client" name="company_id" options={companies.map((c) => ({ value: c.id, label: c.name }))} /><Select label="Proiect" name="project_id" options={projects.map((p) => ({ value: p.id, label: p.name }))} />
+      <Field label="Valoare totală" name="total" required /><label className="block"><span className="label">Monedă</span><select name="currency" className="input" defaultValue={ctx.currency}><option>RON</option><option>EUR</option><option>USD</option></select></label><Field label="Data emiterii" name="issue_date" type="date" /><Field label="Scadență" name="due_date" type="date" required /><Field label="Furnizor program" name="provider" placeholder="SmartBill, Oblio…" /><Field label="Link document" name="document_url" type="url" /><div><button className="btn btn-primary">Salvează</button></div></form></Drawer></PageHead><Flash sp={sp} />
+    <p className="card mb-4 text-sm text-[var(--muted)]">Relavo <b>nu emite facturi fiscale</b>. Aici urmărești manual documentele emise în programul tău de facturare (SmartBill/Oblio etc.) și încasările aferente. Sincronizarea automată este planificată (P2).</p>
+    <div className="card overflow-x-auto p-0">{rows.length ? <table className="tbl"><caption className="sr-only">Facturi externe</caption><thead><tr><th>Număr</th><th>Client</th><th>Scadență</th><th>Total</th><th>Încasat</th><th>Rest</th><th>Înregistrează încasare</th></tr></thead><tbody>{rows.map((r) => (
+      <tr key={r.id}><td>{r.document_url ? <a className="underline" href={r.document_url} rel="noopener noreferrer" target="_blank">{r.number}</a> : r.number} <span className="badge">manual</span></td><td>{r.company ?? '—'}</td><td>{fmtDate(r.due_date)} {r.overdue && <span className="badge badge-danger">restantă</span>}</td><td><Money minor={r.total_minor} currency={r.currency} /></td><td><Money minor={r.paid_minor} currency={r.currency} /></td><td><Money minor={r.outstanding_minor} currency={r.currency} /></td>
+        <td>{BigInt(r.outstanding_minor) > 0n ? <form action={addPaymentAction} className="flex gap-1"><input type="hidden" name="invoice_id" value={r.id} /><label className="sr-only" htmlFor={`p${r.id}`}>Sumă încasată</label><input id={`p${r.id}`} name="amount" required placeholder="Sumă" className="input !min-h-8 w-24" /><button className="btn !min-h-8">Încasat</button></form> : <span className="badge badge-ok">achitată</span>}</td></tr>))}</tbody></table> : <Empty>Nicio factură înregistrată.</Empty>}</div>
+    </>);
+}
